@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Inspect only the certificate list sent by one TLS endpoint.
 set -euo pipefail
-if [[ $# -lt 1 || $# -gt 2 ]]; then
+if [[ $# -lt 1 || $# -gt 2 || -z ${1:-} ]]; then
   printf 'Usage: bash %s DNS_NAME [HOST:PORT]\n' "$0" >&2
   exit 2
 fi
@@ -11,7 +11,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
 # Preserve handshake errors; the PEM list is not a browser-validated path.
-if ! openssl s_client -connect "$endpoint" -servername "$dns" -showcerts \
+for tool in openssl timeout; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    printf 'UNKNOWN: missing %s.\n' "$tool" >&2
+    exit 2
+  fi
+done
+if ! timeout 10s openssl s_client -connect "$endpoint" -servername "$dns" -showcerts \
     </dev/null >"$tmp/handshake" 2>"$tmp/errors"; then
   cat "$tmp/errors" >&2
   echo 'UNKNOWN: handshake failed; no conclusion.' >&2
@@ -47,6 +53,6 @@ done
 if (( flag )); then
   echo 'REVIEW: P-256 CA presented. Confirm the path Chrome/Edge builds.'
 else
-  echo 'NO MATCH in the presented CA certificates. This is not a browser pass.'
+  echo 'INCONCLUSIVE: no P-256 CA presented. This is not a browser pass.'
 fi
 echo 'Check the browser-selected path, including the root usually not sent by the server.'
